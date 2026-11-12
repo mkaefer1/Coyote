@@ -1076,6 +1076,7 @@ axis_data_fifo_req_256_used inst_cmd_queue (
   .axis_wr_data_count(local_queue_used)
 );
 
+/*
 `ifdef EN_RDMA
 //
 // DEBUG (temporary): ILA on the command queue, to find where a host-posted RDMA WRITE is lost.
@@ -1115,6 +1116,7 @@ ila_dbg_cmd_queue inst_ila_dbg_cmd_queue (
     .probe12(dbg_cmd_marker)                                    // 1
 );
 `endif
+*/
 
 // ----------------------------------------------------------------------------------------
 // MEMORY

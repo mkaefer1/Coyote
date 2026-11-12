@@ -1211,6 +1211,7 @@ module design_user_wrapper_{{ c_reg }} (
 {% endif %}
 
 {% if cnfg.flow == 'user' and cnfg.en_rdma %}
+/*
     //
     // DEBUG (temporary): ILA on the RDMA WRITE request path, to find where a host-posted RDMA WRITE is lost.
     // Triggers: dbg_rdma_wr_bad_opcode / dbg_rdma_wr_bad_dest (a request the parser or dest mux would drop),
@@ -1283,6 +1284,7 @@ module design_user_wrapper_{{ c_reg }} (
         .probe26(dbg_rdma_wr_pid_hs),                               // 1
         .probe27(dbg_rdma_wr_marker)                                // 1
     );
+*/
 {% endif %}
 
 endmodule
