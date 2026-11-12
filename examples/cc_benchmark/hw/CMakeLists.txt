@@ -46,6 +46,12 @@ set(N_REGIONS 1)
 # Build with optimization, since timing closure with RDMA can be difficult
 set(BUILD_OPT 1)
 
+# DENIM: in-path impairment on the shell's RX path, used here to mock ECN CE
+# marks for testing DCQCN. Its control registers live in vFPGA 0 (denim_slv,
+# driven by examples/13_denim's denim_ctl). Disable for production runs.
+set(EN_DENIM 1)
+set(DENIM_VFPGA_ID 0)
+
 # Confirm that the selected options are allowed
 validation_checks_hw()
 

@@ -95,8 +95,18 @@ end
 // Data streams for incoming RDMA WRITEs and SENDs (from remote node to network stack to local host)
 `AXISR_ASSIGN(axis_rrsp_recv[0], axis_host_send[1])
 
+// DENIM control registers (rule table and counters). The impairment datapath
+// itself sits in the shell on the RX path; axi_ctrl is handed to denim_slv so
+// denim_ctl (examples/13_denim/sw) can program ECN-marking rules at runtime.
+denim_slv inst_denim_slv (
+    .aclk(aclk),
+    .aresetn(aresetn),
+    .axi_ctrl(axi_ctrl),
+    .denim_cnfg(denim_cnfg),
+    .denim_stat(denim_stat)
+);
+
 // Tie off unused interfaces
-always_comb axi_ctrl.tie_off_s();
 always_comb notify.tie_off_m();
 always_comb cq_rd.tie_off_s();
 always_comb cq_wr.tie_off_s();
