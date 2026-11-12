@@ -59,6 +59,42 @@ ssize_t cyt_attr_mac_store(struct kobject *kobj, struct kobj_attribute *attr, co
     return count;
 }
 
+/* Names of the CC module IDs (fixed in hls/ib_transport_protocol/cc/cc_types.hpp, sw cDefs.hpp CcModule) */
+static const char *cc_module_name(uint32_t id) {
+    switch (id) {
+        case 0x00: return "DCQCN";
+        case 0x01: return "IDENTITY";
+        case 0x10: return "EXT_IDENTITY";
+        case 0xFF: return "build default";
+        default:   return "unknown or not compiled in";
+    }
+}
+
+ssize_t cyt_attr_cc_module_show(struct kobject *kobj, struct kobj_attribute *attr, char *buff) {
+    struct bus_driver_data *bus_data = container_of(kobj, struct bus_driver_data, cyt_kobj);
+    uint32_t sel;
+    BUG_ON(!bus_data);
+
+    sel = (uint32_t) (bus_data->shell_cnfg->cc_module_sel & 0xFF);
+    dbg_info("coyote-sysfs:  current CC module: %u (%s)\n", sel, cc_module_name(sel));
+    return sprintf(buff, "CC module: %u (%s)\n", sel, cc_module_name(sel));
+}
+
+ssize_t cyt_attr_cc_module_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buff, size_t count) {
+    struct bus_driver_data *bus_data = container_of(kobj, struct bus_driver_data, cyt_kobj);
+    unsigned int sel;
+    BUG_ON(!bus_data);
+
+    if (kstrtouint(buff, 0, &sel) || sel > 0xFF) {
+        pr_warn("coyote-sysfs:  CC module must be an ID between 0 and 255 (255 = build default)\n");
+        return -EINVAL;
+    }
+    dbg_info("coyote-sysfs:  setting CC module to %u (%s)\n", sel, cc_module_name(sel));
+    bus_data->shell_cnfg->cc_module_sel = sel;
+
+    return count;
+}
+
 ssize_t cyt_attr_eost_show(struct kobject *kobj, struct kobj_attribute *attr, char *buff) {   
     struct bus_driver_data *bus_data = container_of(kobj, struct bus_driver_data, cyt_kobj);
     BUG_ON(!bus_data); 
@@ -105,7 +141,14 @@ ssize_t cyt_attr_nstats_show(struct kobject *kobj, struct kobj_attribute *attr, 
         "CNP RX pkgs: %lld\n"
         "CNP RX dropped: %lld\n"
         "CC signal invalid: %lld\n"
-        "CC rate denied: %lld\n\n", 
+        "CC rate denied: %lld\n"
+        "CC ACK events: %lld\n"
+        "CC ACK events with ECN echo: %lld\n"
+        "CC NAK events: %lld\n"
+        "CC timeout events: %lld\n"
+        "CC events dropped (fanout input): %lld\n"
+        "CC events dropped (module FIFO): %lld\n"
+        "ACKs TX with BECN: %lld\n\n", 
         
         LOW_32 (bus_data->shell_cnfg->net_debug[0]),
         HIGH_32(bus_data->shell_cnfg->net_debug[0]),
@@ -129,7 +172,14 @@ ssize_t cyt_attr_nstats_show(struct kobject *kobj, struct kobj_attribute *attr, 
         HIGH_32(bus_data->shell_cnfg->net_debug[10]),
         LOW_32 (bus_data->shell_cnfg->net_debug[11]),
         HIGH_32(bus_data->shell_cnfg->net_debug[11]),
-        LOW_32 (bus_data->shell_cnfg->net_debug[12])
+        LOW_32 (bus_data->shell_cnfg->net_debug[12]),
+        LOW_32 (bus_data->shell_cnfg->net_debug[13]),
+        HIGH_32(bus_data->shell_cnfg->net_debug[13]),
+        LOW_32 (bus_data->shell_cnfg->net_debug[14]),
+        HIGH_32(bus_data->shell_cnfg->net_debug[14]),
+        LOW_32 (bus_data->shell_cnfg->net_debug[15]),
+        HIGH_32(bus_data->shell_cnfg->net_debug[15]),
+        LOW_32 (bus_data->shell_cnfg->net_debug[16])
     );
 }
 

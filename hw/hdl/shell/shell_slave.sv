@@ -38,6 +38,7 @@ module shell_slave (
 
 `ifdef EN_RDMA
   output logic [63:0]       m_ddr_offset_addr_rdma,
+  metaIntf.m                m_cc_module_sel,      // active CC module ID (0xFF: build default), crossed to the RoCE stack
 `endif
 
 `ifdef EN_TCP
@@ -132,6 +133,8 @@ localparam integer NET_MACADDR_REG        = 33;
 localparam integer TCP_OFFS_REG           = 34;
 // 35 - (RW) : RDMA ddr offset
 localparam integer RDMA_OFFS_REG          = 35;
+// CC module select: ID of the active congestion-control module (sw cDefs.hpp CcModule), 0xFF = build default
+localparam integer CC_MODULE_SEL_REG      = 36;
 
 // Host DMA (XDMA/QDMA) STATS
 localparam integer HDMA_STAT_0_BPSS       = 64;
@@ -155,6 +158,10 @@ localparam integer NET_STAT_ECN_REG       = 105;
 localparam integer NET_STAT_CNP_REG       = 106;
 localparam integer NET_STAT_CC_DROP_REG   = 107;
 localparam integer NET_STAT_CC_RATE_REG   = 108;
+localparam integer NET_STAT_CC_ACK_REG    = 109;
+localparam integer NET_STAT_CC_ERR_REG    = 110;
+localparam integer NET_STAT_CC_DROP2_REG  = 111;
+localparam integer NET_STAT_BECN_REG      = 112;
 
 // ---------------------------------------------------------------------------------------- 
 // Write process 
@@ -173,6 +180,8 @@ always_ff @(posedge aclk) begin
 
 `ifdef EN_RDMA
     slv_reg[RDMA_OFFS_REG] <= 0;
+    slv_reg[CC_MODULE_SEL_REG] <= 64'hFF;
+    m_cc_module_sel.valid <= 1'b0;
 `endif 
 
 `ifdef EN_TCP
@@ -185,6 +194,10 @@ always_ff @(posedge aclk) begin
 `ifdef EN_NET
     m_set_ip_addr.valid <= 1'b0;
     m_set_mac_addr.valid <= 1'b0;
+`endif
+
+`ifdef EN_RDMA
+    m_cc_module_sel.valid <= 1'b0;
 `endif
 
     if(slv_reg_wren) begin
@@ -225,6 +238,12 @@ always_ff @(posedge aclk) begin
             if(s_axi_ctrl.wstrb[i]) begin
               slv_reg[RDMA_OFFS_REG][(i*8)+:8] <= s_axi_ctrl.wdata[(i*8)+:8];
             end
+          end
+        CC_MODULE_SEL_REG: // CC module select (low byte)
+          if(s_axi_ctrl.wstrb[0]) begin
+            slv_reg[CC_MODULE_SEL_REG][7:0] <= s_axi_ctrl.wdata[7:0];
+            m_cc_module_sel.data <= s_axi_ctrl.wdata[7:0];
+            m_cc_module_sel.valid <= 1'b1;
           end
 `endif
 
@@ -298,6 +317,8 @@ always_ff @(posedge aclk) begin
 `ifdef EN_RDMA
         RDMA_OFFS_REG: // Offset
           axi_rdata <= slv_reg[RDMA_OFFS_REG];
+        CC_MODULE_SEL_REG: // CC module select
+          axi_rdata[7:0] <= slv_reg[CC_MODULE_SEL_REG][7:0];
 `endif
 
 `ifdef EN_TCP
@@ -352,6 +373,14 @@ always_ff @(posedge aclk) begin
             axi_rdata <= {s_net_stats.roce_cc_signal_invalid_counter, s_net_stats.roce_cnp_rx_drop_counter};
           NET_STAT_CC_RATE_REG: // cc rate: lookups answered "denied"
             axi_rdata[31:0] <= s_net_stats.roce_rate_denied_counter;
+          NET_STAT_CC_ACK_REG: // cc ack events: all, with ECN echo
+            axi_rdata <= {s_net_stats.roce_cc_ack_ece_counter, s_net_stats.roce_cc_ack_counter};
+          NET_STAT_CC_ERR_REG: // cc events: NAKs, retransmission timeouts
+            axi_rdata <= {s_net_stats.roce_cc_timeout_counter, s_net_stats.roce_cc_nak_counter};
+          NET_STAT_CC_DROP2_REG: // cc event drops: fanout input full, module signal FIFO full
+            axi_rdata <= {s_net_stats.roce_cc_module_drop_counter, s_net_stats.roce_cc_event_drop_counter};
+          NET_STAT_BECN_REG: // ACKs sent with BECN (ECN echo)
+            axi_rdata[31:0] <= s_net_stats.roce_ack_becn_tx_counter;
   `endif
 
 `endif

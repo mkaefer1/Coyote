@@ -61,6 +61,9 @@ module roce_stack (
     // IP
     input  logic [31:0]         local_ip_address,
 
+    // CC module select (shell CC_MODULE_SEL_REG): active CC module ID, 0xFF = build default
+    metaIntf.s                  s_cc_module_sel,
+
     // Memory
     metaIntf.m                  m_rdma_mem_rd_cmd,
     metaIntf.m                  m_rdma_mem_wr_cmd,
@@ -95,7 +98,21 @@ module roce_stack (
     output logic                cc_signal_invalid_count_valid,
     output logic [31:0]         cc_signal_invalid_count_data,
     output logic                rate_denied_count_valid,
-    output logic [31:0]         rate_denied_count_data
+    output logic [31:0]         rate_denied_count_data,
+    output logic                cc_ack_count_valid,
+    output logic [31:0]         cc_ack_count_data,
+    output logic                cc_ack_ece_count_valid,
+    output logic [31:0]         cc_ack_ece_count_data,
+    output logic                cc_nak_count_valid,
+    output logic [31:0]         cc_nak_count_data,
+    output logic                cc_timeout_count_valid,
+    output logic [31:0]         cc_timeout_count_data,
+    output logic                cc_event_drop_count_valid,
+    output logic [31:0]         cc_event_drop_count_data,
+    output logic                cc_module_drop_count_valid,
+    output logic [31:0]         cc_module_drop_count_data,
+    output logic                ack_becn_tx_count_valid,
+    output logic [31:0]         ack_becn_tx_count_data
 );
 
 //
@@ -375,6 +392,28 @@ assign m_axis_dbg_1.ready = 1'b1;
 assign m_axis_dbg_2.ready = 1'b1;
 
 logic [31:0] cycle_cnt;
+
+// External CC modules (CC_EXT_MODULES): events out of the stack, rate updates back in.
+// cc_ext_modules is generated from hw/templates/common/cc_ext_modules_tmplt.txt and ties the ports off when the list is empty
+metaIntf #(.STYPE(logic[CC_EVENT_BITS-1:0])) cc_ext_init (.aclk(nclk), .aresetn(nresetn));
+metaIntf #(.STYPE(logic[CC_EVENT_BITS-1:0])) cc_ext_event (.aclk(nclk), .aresetn(nresetn));
+metaIntf #(.STYPE(logic[CC_EXT_RATE_BITS-1:0])) cc_ext_rate (.aclk(nclk), .aresetn(nresetn));
+
+cc_ext_modules inst_cc_ext_modules (
+    .nclk(nclk),
+    .nresetn(nresetn),
+    .s_cc_init(cc_ext_init),
+    .s_cc_event(cc_ext_event),
+    .m_cc_rate(cc_ext_rate)
+);
+
+// Active CC module, held here and read by the stack as an ap_none input. 0xFF = build default (CC_DEFAULT_MODULE)
+logic [7:0] cc_module_sel;
+assign s_cc_module_sel.ready = 1'b1;
+always_ff @(posedge nclk) begin
+    if (!nresetn) cc_module_sel <= 8'hFF;
+    else if (s_cc_module_sel.valid) cc_module_sel <= s_cc_module_sel.data;
+end
 always_ff @(posedge nclk) begin
     if (!nresetn) cycle_cnt <= '0;
     else cycle_cnt <= cycle_cnt + 1;
@@ -460,6 +499,18 @@ rocev2_ip rocev2_inst(
     // IP
     .local_ip_address({local_ip_address,local_ip_address,local_ip_address,local_ip_address}), //Use IPv4 addr
     .cycle_cnt(cycle_cnt),
+    .cc_module_sel(cc_module_sel),
+
+    // External CC modules
+    .m_axis_cc_init_TVALID(cc_ext_init.valid),
+    .m_axis_cc_init_TREADY(cc_ext_init.ready),
+    .m_axis_cc_init_TDATA(cc_ext_init.data),
+    .m_axis_cc_event_TVALID(cc_ext_event.valid),
+    .m_axis_cc_event_TREADY(cc_ext_event.ready),
+    .m_axis_cc_event_TDATA(cc_ext_event.data),
+    .s_axis_cc_rate_TVALID(cc_ext_rate.valid),
+    .s_axis_cc_rate_TREADY(cc_ext_rate.ready),
+    .s_axis_cc_rate_TDATA(cc_ext_rate.data),
     
     // DBG
     .regIbvCountRx(ibv_rx_pkg_count_data),
@@ -487,7 +538,21 @@ rocev2_ip rocev2_inst(
     .regCcSignalInvalidCount(cc_signal_invalid_count_data),
     .regCcSignalInvalidCount_ap_vld(cc_signal_invalid_count_valid),
     .regRateDeniedCount(rate_denied_count_data),
-    .regRateDeniedCount_ap_vld(rate_denied_count_valid)
+    .regRateDeniedCount_ap_vld(rate_denied_count_valid),
+    .regCcAckCount(cc_ack_count_data),
+    .regCcAckCount_ap_vld(cc_ack_count_valid),
+    .regCcAckEceCount(cc_ack_ece_count_data),
+    .regCcAckEceCount_ap_vld(cc_ack_ece_count_valid),
+    .regCcNakCount(cc_nak_count_data),
+    .regCcNakCount_ap_vld(cc_nak_count_valid),
+    .regCcTimeoutCount(cc_timeout_count_data),
+    .regCcTimeoutCount_ap_vld(cc_timeout_count_valid),
+    .regCcEventDropCount(cc_event_drop_count_data),
+    .regCcEventDropCount_ap_vld(cc_event_drop_count_valid),
+    .regCcModuleDropCount(cc_module_drop_count_data),
+    .regCcModuleDropCount_ap_vld(cc_module_drop_count_valid),
+    .regAckBecnTxCount(ack_becn_tx_count_data),
+    .regAckBecnTxCount_ap_vld(ack_becn_tx_count_valid)
     
 `else
 
@@ -554,6 +619,18 @@ rocev2_ip rocev2_inst(
     // IP
     .local_ip_address_V({local_ip_address,local_ip_address,local_ip_address,local_ip_address}), //Use IPv4 addr
     .cycle_cnt_V(cycle_cnt),
+    .cc_module_sel_V(cc_module_sel),
+
+    // External CC modules
+    .m_axis_cc_init_V_TVALID(cc_ext_init.valid),
+    .m_axis_cc_init_V_TREADY(cc_ext_init.ready),
+    .m_axis_cc_init_V_TDATA(cc_ext_init.data),
+    .m_axis_cc_event_V_TVALID(cc_ext_event.valid),
+    .m_axis_cc_event_V_TREADY(cc_ext_event.ready),
+    .m_axis_cc_event_V_TDATA(cc_ext_event.data),
+    .s_axis_cc_rate_V_TVALID(cc_ext_rate.valid),
+    .s_axis_cc_rate_V_TREADY(cc_ext_rate.ready),
+    .s_axis_cc_rate_V_TDATA(cc_ext_rate.data),
 
     .regIbvCountRx_V(ibv_rx_pkg_count_data),
     .regIbvCountRx_V_ap_vld(ibv_rx_pkg_count_valid),
@@ -580,7 +657,21 @@ rocev2_ip rocev2_inst(
     .regCcSignalInvalidCount_V(cc_signal_invalid_count_data),
     .regCcSignalInvalidCount_V_ap_vld(cc_signal_invalid_count_valid),
     .regRateDeniedCount_V(rate_denied_count_data),
-    .regRateDeniedCount_V_ap_vld(rate_denied_count_valid)
+    .regRateDeniedCount_V_ap_vld(rate_denied_count_valid),
+    .regCcAckCount_V(cc_ack_count_data),
+    .regCcAckCount_V_ap_vld(cc_ack_count_valid),
+    .regCcAckEceCount_V(cc_ack_ece_count_data),
+    .regCcAckEceCount_V_ap_vld(cc_ack_ece_count_valid),
+    .regCcNakCount_V(cc_nak_count_data),
+    .regCcNakCount_V_ap_vld(cc_nak_count_valid),
+    .regCcTimeoutCount_V(cc_timeout_count_data),
+    .regCcTimeoutCount_V_ap_vld(cc_timeout_count_valid),
+    .regCcEventDropCount_V(cc_event_drop_count_data),
+    .regCcEventDropCount_V_ap_vld(cc_event_drop_count_valid),
+    .regCcModuleDropCount_V(cc_module_drop_count_data),
+    .regCcModuleDropCount_V_ap_vld(cc_module_drop_count_valid),
+    .regAckBecnTxCount_V(ack_becn_tx_count_data),
+    .regAckBecnTxCount_V_ap_vld(ack_becn_tx_count_valid)
 
 `endif
 );

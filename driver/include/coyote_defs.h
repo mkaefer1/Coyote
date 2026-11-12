@@ -441,7 +441,7 @@ extern bool en_hmm;
 #define N_PR_WB_STAT_REGS 6             /* PR & WB host DMA channel statistics; implemented in pr_stats.sv */
 #define N_HDMA_STAT_REGS 12             /* Shell (streaming data & sync/offload) host DMA channel statistics; implemented in dma_stats.sv */
 #define N_HDMA_STAT_CH_REGS (N_HDMA_STAT_REGS / XDMA_MAX_NUM_CHANNELS)
-#define N_NET_STAT_REGS 13              /* Network statistics */
+#define N_NET_STAT_REGS 17              /* Network statistics */
 
 // Maximum number of user arguments for IOCTL calls passed from the user space
 #define MAX_USER_ARGS 32
@@ -562,7 +562,8 @@ struct cyt_shell_cnfg_regs {
     uint64_t net_mac; 
     uint64_t tcp_offs; 
     uint64_t rdma_offs; 
-    uint64_t reserved_2[28];
+    uint64_t cc_module_sel;     /* Active CC module ID (low byte), 0xFF = build default; see shell_slave.sv CC_MODULE_SEL_REG */
+    uint64_t reserved_2[27];
     uint64_t hdma_debug[N_HDMA_STAT_REGS];
     uint64_t reserved_3[32 - N_HDMA_STAT_REGS];
     uint64_t net_debug[N_NET_STAT_REGS];

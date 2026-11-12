@@ -57,6 +57,12 @@ ssize_t cyt_attr_eost_show(struct kobject *kobj, struct kobj_attribute *attr, ch
 /// Set PR end of start-up (EOS) time
 ssize_t cyt_attr_eost_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count);
 
+/// Get the active congestion-control module (RoCE)
+ssize_t cyt_attr_cc_module_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf);
+
+/// Select the active congestion-control module by ID (RoCE); see sw/include/coyote/cDefs.hpp CcModule
+ssize_t cyt_attr_cc_module_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count);
+
 /// Get network stats on port QSFP0
 ssize_t cyt_attr_nstats_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf);
 

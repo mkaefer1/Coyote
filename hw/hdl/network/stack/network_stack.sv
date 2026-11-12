@@ -73,6 +73,9 @@ module network_stack #(
     AXI4S.s                     s_axis_rdma_mem_rd,
     AXI4S.m                     m_axis_rdma_mem_wr,
 
+    /* CC module select (shell CC_MODULE_SEL_REG) */
+    metaIntf.s                  s_cc_module_sel,
+
 `endif
 
 `ifdef EN_TCP
@@ -246,6 +249,20 @@ logic[31:0] regCcSignalInvalidCount;
 logic       regCcSignalInvalidCount_valid;
 logic[31:0] regRateDeniedCount;
 logic       regRateDeniedCount_valid;
+logic[31:0] regCcAckCount;
+logic       regCcAckCount_valid;
+logic[31:0] regCcAckEceCount;
+logic       regCcAckEceCount_valid;
+logic[31:0] regCcNakCount;
+logic       regCcNakCount_valid;
+logic[31:0] regCcTimeoutCount;
+logic       regCcTimeoutCount_valid;
+logic[31:0] regCcEventDropCount;
+logic       regCcEventDropCount_valid;
+logic[31:0] regCcModuleDropCount;
+logic       regCcModuleDropCount_valid;
+logic[31:0] regAckBecnTxCount;
+logic       regAckBecnTxCount_valid;
 
 logic       session_count_valid;
 logic[15:0] session_count_data;
@@ -870,6 +887,7 @@ roce_stack inst_roce_stack (
     // Control
     .s_rdma_qp_interface(s_rdma_qp_interface),
     .s_rdma_conn_interface(s_rdma_conn_interface),
+    .s_cc_module_sel(s_cc_module_sel),
 
     // User
     .s_rdma_sq(s_rdma_sq),
@@ -918,7 +936,21 @@ roce_stack inst_roce_stack (
     .cc_signal_invalid_count_valid(regCcSignalInvalidCount_valid),
     .cc_signal_invalid_count_data(regCcSignalInvalidCount),
     .rate_denied_count_valid(regRateDeniedCount_valid),
-    .rate_denied_count_data(regRateDeniedCount)
+    .rate_denied_count_data(regRateDeniedCount),
+    .cc_ack_count_valid(regCcAckCount_valid),
+    .cc_ack_count_data(regCcAckCount),
+    .cc_ack_ece_count_valid(regCcAckEceCount_valid),
+    .cc_ack_ece_count_data(regCcAckEceCount),
+    .cc_nak_count_valid(regCcNakCount_valid),
+    .cc_nak_count_data(regCcNakCount),
+    .cc_timeout_count_valid(regCcTimeoutCount_valid),
+    .cc_timeout_count_data(regCcTimeoutCount),
+    .cc_event_drop_count_valid(regCcEventDropCount_valid),
+    .cc_event_drop_count_data(regCcEventDropCount),
+    .cc_module_drop_count_valid(regCcModuleDropCount_valid),
+    .cc_module_drop_count_data(regCcModuleDropCount),
+    .ack_becn_tx_count_valid(regAckBecnTxCount_valid),
+    .ack_becn_tx_count_data(regAckBecnTxCount)
 );
 
 /*
@@ -1070,6 +1102,13 @@ tcp_stack tcp_stack_inst(
     assign net_stats_tmp[0].roce_cnp_rx_drop_counter = regCnpRxDropCount;
     assign net_stats_tmp[0].roce_cc_signal_invalid_counter = regCcSignalInvalidCount;
     assign net_stats_tmp[0].roce_rate_denied_counter = regRateDeniedCount;
+    assign net_stats_tmp[0].roce_cc_ack_counter = regCcAckCount;
+    assign net_stats_tmp[0].roce_cc_ack_ece_counter = regCcAckEceCount;
+    assign net_stats_tmp[0].roce_cc_nak_counter = regCcNakCount;
+    assign net_stats_tmp[0].roce_cc_timeout_counter = regCcTimeoutCount;
+    assign net_stats_tmp[0].roce_cc_event_drop_counter = regCcEventDropCount;
+    assign net_stats_tmp[0].roce_cc_module_drop_counter = regCcModuleDropCount;
+    assign net_stats_tmp[0].roce_ack_becn_tx_counter = regAckBecnTxCount;
     assign net_stats_tmp[0].tcp_session_counter = session_count_data;
     assign net_stats_tmp[0].axis_stream_down = axis_stream_down;
 

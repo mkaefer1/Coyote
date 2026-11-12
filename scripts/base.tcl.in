@@ -103,6 +103,7 @@ set cfg(en_tcp)                 ${EN_TCP}
 set cfg(en_sniffer)             ${EN_SNIFFER}
 set cfg(sniffer_vfpga_id)       ${SNIFFER_VFPGA_ID}
 set cfg(en_denim)               ${EN_DENIM}
+set cfg(cc_ext_modules)         ${CC_EXT_MODULES_CFG}
 set cfg(denim_vfpga_id)         ${DENIM_VFPGA_ID}
 set cfg(en_net_0)               ${EN_NET_0}
 set cfg(en_net_1)               ${EN_NET_1}

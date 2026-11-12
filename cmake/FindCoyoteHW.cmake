@@ -138,6 +138,14 @@ set(EN_RDMA 0 CACHE STRING "Enable RDMA stack")
 # Number of RDMA streams, per vFPGA
 set(N_RDMA_AXI 1 CACHE STRING "Number of RDMA streams")
 
+# RDMA congestion control (passed to the network stack build, see hw/services/network/hls/rocev2/CMakeLists.txt)
+# All modules in CC_MODULES run in parallel; the active one is selected at runtime (sysfs cyt_attr_cc_module)
+set(CC_MODULES "DCQCN;IDENTITY" CACHE STRING "Congestion control modules compiled into the RoCE stack")
+set(CC_DEFAULT_MODULE DCQCN CACHE STRING "Congestion control module active after reset")
+set(EN_ACK_ECN 1 CACHE STRING "Echo ECN CE marks in ACKs (BTH BECN bit), in addition to CNPs")
+# External CC modules: separate IPs (hw/services/network/hls/cc_ext/<name>), names start with EXT_
+set(CC_EXT_MODULES "" CACHE STRING "External congestion control modules (separate IPs behind the RoCE stack's CC ports)")
+
 # Enable TCP/IP stack
 set(EN_TCP 0 CACHE STRING "Enable TCP/IP stack.")
 
@@ -903,6 +911,13 @@ macro(gen_scripts)
     # Python
     configure_file(${CYT_DIR}/scripts/cr_prjcts/write_hdl.py.in ${CMAKE_BINARY_DIR}/write_hdl.py)
     configure_file(${CYT_DIR}/scripts/impl/fix_bif.py.in ${CMAKE_BINARY_DIR}/fix_bif.py)
+
+    # External CC modules as a Tcl/Jinja-friendly list (';' separates Tcl commands)
+    if(CC_EXT_MODULES)
+        string(REPLACE ";" "," CC_EXT_MODULES_CFG "${CC_EXT_MODULES}")
+    else()
+        set(CC_EXT_MODULES_CFG "none")
+    endif()
 
     # Base script
     configure_file(${CYT_DIR}/scripts/base.tcl.in ${CMAKE_BINARY_DIR}/base.tcl)

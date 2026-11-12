@@ -76,6 +76,7 @@ module network_top #(
 
     // RDMA memory
     input logic [63:0]          s_ddr_offset_addr_rdma,
+    metaIntf.s                  s_cc_module_sel,
     AXI4.m                      m_axi_rdma_ddr,                   
 `endif
 
@@ -288,6 +289,22 @@ logic [N_REG_NET_S0:0][63:0] ddr_offset_addr_tcp;
 AXI4 axi_tcp_ddr_slice ();
 
 /**
+ * CC module select (shell CC_MODULE_SEL_REG) -> nclk
+ */
+`ifdef EN_RDMA
+metaIntf #(.STYPE(logic[7:0])) cc_module_sel_nclk ();
+
+meta_ccross #(.DATA_BITS(8)) inst_cc_module_sel_ccross (
+    .s_aclk(aclk),
+    .s_aresetn(aresetn),
+    .m_aclk(n_clk),
+    .m_aresetn(n_resetn),
+    .s_meta(s_cc_module_sel),
+    .m_meta(cc_module_sel_nclk)
+);
+`endif
+
+/**
  * DENIM config transport
  */
 `ifdef EN_DENIM
@@ -345,6 +362,7 @@ network_stack inst_network_stack (
     .s_rdma_mem_wr_sts(rdma_mem_wr_sts_n_clk),
     .s_axis_rdma_mem_rd(axis_rdma_mem_rd_n_clk),
     .m_axis_rdma_mem_wr(axis_rdma_mem_wr_n_clk),
+    .s_cc_module_sel(cc_module_sel_nclk),
 `endif 
 
 `ifdef EN_TCP

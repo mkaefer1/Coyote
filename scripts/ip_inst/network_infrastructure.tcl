@@ -131,6 +131,14 @@ set_property -dict [list CONFIG.TDATA_NUM_BYTES {64} CONFIG.HAS_TKEEP {1} CONFIG
 
 if {$cfg(en_rdma) eq 1} {
     create_ip -name rocev2 -vendor ethz.systems.fpga -library hls -version 0.82 -module_name rocev2_ip 
+
+    # External congestion-control modules (CC_EXT_MODULES): IP cc_<name in lower case>, instantiated in cc_ext_modules
+    if {$cfg(cc_ext_modules) ne "none"} {
+        foreach cc_mod [split $cfg(cc_ext_modules) ","] {
+            set cc_ip "cc_[string tolower $cc_mod]"
+            create_ip -name $cc_ip -vendor ethz.systems.fpga -library hls -version 1.0 -module_name ${cc_ip}_ip
+        }
+    }
 }
 
 ## Crossings

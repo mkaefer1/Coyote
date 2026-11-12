@@ -681,6 +681,7 @@ module shell_top (
 
 {% if cnfg.en_rdma %}
     logic [63:0] ddr_offset_addr_rdma;
+    metaIntf #(.STYPE(logic[7:0])) cc_module_sel();
 {% endif %}
 {% if cnfg.en_tcp %}
     logic [63:0] ddr_offset_addr_tcp;
@@ -709,6 +710,7 @@ module shell_top (
 {% endif %}
 {% if cnfg.en_rdma %}
         .m_ddr_offset_addr_rdma(ddr_offset_addr_rdma),
+        .m_cc_module_sel(cc_module_sel),
 {% endif %}
 {% if cnfg.en_tcp %}
         .m_ddr_offset_addr(ddr_offset_addr_tcp),
@@ -825,6 +827,7 @@ module shell_top (
         .s_axis_rdma_rd_rsp(axis_rdma_rd_rsp),
         .m_axis_rdma_wr(axis_rdma_wr),
         .s_ddr_offset_addr_rdma(ddr_offset_addr_rdma),
+        .s_cc_module_sel(cc_module_sel),
         .m_axi_rdma_ddr(axi_ddr_rdma),
 {% endif %}    
 {% if cnfg.en_tcp %}

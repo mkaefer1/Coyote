@@ -124,6 +124,22 @@ namespace coyote {
 //              CONTROL REGISTERS               //
 //////////////////////////////////////////////////
 
+/**
+ * @brief Congestion-control modules of the RoCE stack
+ *
+ * IDs are fixed (hw/services/network/hls/ib_transport_protocol/cc/cc_types.hpp). Which modules a bitstream
+ * contains is a build option (CC_MODULES, CC_EXT_MODULES); all of them run in parallel and one is active.
+ * Select the active one by writing its ID to /sys/kernel/coyote_sysfs_<dev>/cyt_attr_cc_module
+ * (shell register CC_MODULE_SEL_REG). DEFAULT selects the build default (CC_DEFAULT_MODULE).
+ */
+enum class CcModule : uint8_t {
+    DCQCN = 0,
+    IDENTITY = 1,
+    // 2-15: future internal modules, 16+: external modules (CC_EXT_MODULES)
+    EXT_IDENTITY = 16,
+    DEFAULT = 0xFF
+};
+
 /// @brief AVX config registers, for more details see the HW implementation in cnfg_slave_avx.sv and struct vfpga_cnfg_regs
 enum class CnfgAvxRegs : uint32_t {
     CTRL_REG = 0,

@@ -1,0 +1,147 @@
+/**
+ * This file is part of the Coyote <https://github.com/fpgasystems/Coyote>
+ *
+ * MIT Licence
+ * Copyright (c) 2026, Systems Group, ETH Zurich
+ * All rights reserved.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+`timescale 1ns / 1ps
+
+import lynxTypes::*;
+
+{% set ext = [] if (cnfg.cc_ext_modules is not defined or cnfg.cc_ext_modules == 'none') else cnfg.cc_ext_modules.split(',') %}
+/**
+ * @brief External congestion-control modules (generated from CC_EXT_MODULES)
+ *
+ * Sits between the RoCE stack's external CC ports and the external CC module IPs (one per entry of
+ * CC_EXT_MODULES, IP cc_<name in lower case>, e.g. EXT_IDENTITY -> cc_ext_identity). In the nclk domain.
+ *
+ *  - INIT events: broadcast to every module, blocking (s_cc_init is ready only when every module can take it).
+ *    A lost INIT would leave a module without the QP; INITs only happen at QP setup.
+ *  - Other signals: broadcast non-blocking. Each module has its own FIFO; when it is full the event is
+ *    dropped for that module only and never back-pressures the stack (per-module drop counter below).
+ *  - Rate updates: the modules tag them with their own module ID; they are merged round-robin.
+ *    The stack forwards only the active module's updates (cc_rate_mux).
+ *
+ * Without external modules the ports are tied off: events are accepted and discarded, no rates are sent.
+ */
+module cc_ext_modules (
+    input  logic                nclk,
+    input  logic                nresetn,
+
+    metaIntf.s                  s_cc_init,      // INIT events (CC_EVENT_BITS)
+    metaIntf.s                  s_cc_event,     // all other signals (CC_EVENT_BITS)
+    metaIntf.m                  m_cc_rate       // rate updates {module_id, qpn, rate_mbps} (CC_EXT_RATE_BITS)
+);
+
+{% if ext|length == 0 %}
+// No external CC module in this build (CC_EXT_MODULES is empty)
+assign s_cc_init.ready  = 1'b1;
+assign s_cc_event.ready = 1'b1;
+assign m_cc_rate.valid  = 1'b0;
+assign m_cc_rate.data   = '0;
+
+{% else %}
+localparam integer N_EXT = {{ ext|length }};
+
+metaIntf #(.STYPE(logic[CC_EVENT_BITS-1:0])) init_q [N_EXT] (.aclk(nclk), .aresetn(nresetn));
+metaIntf #(.STYPE(logic[CC_EVENT_BITS-1:0])) init_ip [N_EXT] (.aclk(nclk), .aresetn(nresetn));
+metaIntf #(.STYPE(logic[CC_EVENT_BITS-1:0])) event_q [N_EXT] (.aclk(nclk), .aresetn(nresetn));
+metaIntf #(.STYPE(logic[CC_EVENT_BITS-1:0])) event_ip [N_EXT] (.aclk(nclk), .aresetn(nresetn));
+metaIntf #(.STYPE(logic[CC_EXT_RATE_BITS-1:0])) rate_ip [N_EXT] (.aclk(nclk), .aresetn(nresetn));
+
+// INIT: all modules at once, blocking
+logic [N_EXT-1:0] init_ready;
+assign s_cc_init.ready = &init_ready;
+
+// Other signals: each module separately, non-blocking
+assign s_cc_event.ready = 1'b1;
+logic [N_EXT-1:0][31:0] event_drop_count; // per module, for debugging (not exported yet)
+
+for (genvar i = 0; i < N_EXT; i++) begin
+    assign init_q[i].valid = s_cc_init.valid & s_cc_init.ready;
+    assign init_q[i].data  = s_cc_init.data;
+    assign init_ready[i]   = init_q[i].ready;
+
+    queue_meta #(.QDEPTH(4)) inst_init_q (
+        .aclk(nclk),
+        .aresetn(nresetn),
+        .s_meta(init_q[i]),
+        .m_meta(init_ip[i])
+    );
+
+    assign event_q[i].valid = s_cc_event.valid;
+    assign event_q[i].data  = s_cc_event.data;
+
+    // Absorbs signal bursts while the module works at II <= 9 (same depth as the internal modules' FIFOs)
+    queue_meta #(.QDEPTH(32)) inst_event_q (
+        .aclk(nclk),
+        .aresetn(nresetn),
+        .s_meta(event_q[i]),
+        .m_meta(event_ip[i])
+    );
+
+    always_ff @(posedge nclk) begin
+        if (!nresetn) event_drop_count[i] <= '0;
+        else if (s_cc_event.valid && !event_q[i].ready) event_drop_count[i] <= event_drop_count[i] + 1;
+    end
+end
+
+// Module IPs (built from hw/services/network/hls/cc_ext/<name>, IDs fixed in cc_types.hpp)
+{% for m in ext %}
+// {{ m }}
+cc_{{ m|lower }}_ip inst_cc_{{ m|lower }} (
+    .ap_clk(nclk),
+    .ap_rst_n(nresetn),
+    .s_axis_cc_init_TVALID(init_ip[{{ loop.index0 }}].valid),
+    .s_axis_cc_init_TREADY(init_ip[{{ loop.index0 }}].ready),
+    .s_axis_cc_init_TDATA(init_ip[{{ loop.index0 }}].data),
+    .s_axis_cc_event_TVALID(event_ip[{{ loop.index0 }}].valid),
+    .s_axis_cc_event_TREADY(event_ip[{{ loop.index0 }}].ready),
+    .s_axis_cc_event_TDATA(event_ip[{{ loop.index0 }}].data),
+    .m_axis_cc_rate_TVALID(rate_ip[{{ loop.index0 }}].valid),
+    .m_axis_cc_rate_TREADY(rate_ip[{{ loop.index0 }}].ready),
+    .m_axis_cc_rate_TDATA(rate_ip[{{ loop.index0 }}].data)
+);
+
+{% endfor %}
+// Merge the rate updates
+{% if ext|length == 1 %}
+assign m_cc_rate.valid   = rate_ip[0].valid;
+assign m_cc_rate.data    = rate_ip[0].data;
+assign rate_ip[0].ready  = m_cc_rate.ready;
+{% else %}
+meta_arbiter #(
+    .N_ID(N_EXT),
+    .N_ID_BITS($clog2(N_EXT)),
+    .DATA_BITS(CC_EXT_RATE_BITS)
+) inst_rate_arbiter (
+    .aclk(nclk),
+    .aresetn(nresetn),
+    .s_meta(rate_ip),
+    .m_meta(m_cc_rate),
+    .id_out()
+);
+{% endif %}
+
+{% endif %}
+endmodule
