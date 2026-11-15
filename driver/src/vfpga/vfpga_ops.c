@@ -522,6 +522,29 @@ long vfpga_dev_ioctl(struct file *file, unsigned int command, unsigned long arg)
                 return -1;
             }
             break;
+
+        // Select the active congestion-control module of the RoCE stack (shell CC_MODULE_SEL_REG)
+        // Args: module ID (sw cDefs.hpp CcModule), 0xFF = build default
+        // Same as writing /sys/kernel/coyote_sysfs_<dev>/cyt_attr_cc_module, but usable without root
+        case IOCTL_SET_CC_MODULE:
+            if (device_data->en_rdma) {
+                ret_val = copy_from_user(&tmp, (unsigned long*) arg, sizeof(unsigned long));
+                if (ret_val != 0) {
+                    pr_warn("user data could not be coppied, return %d\n", ret_val);
+                } else if (tmp[0] > 0xFF) {
+                    pr_warn("CC module must be an ID between 0 and 255 (255 = build default), got %llu\n", tmp[0]);
+                    return -EINVAL;
+                } else {
+                    spin_lock(&device_data->stat_lock);
+                    device_data->shell_cnfg->cc_module_sel = tmp[0];
+                    dbg_info("CC module set to %llu\n", tmp[0]);
+                    spin_unlock(&device_data->stat_lock);
+                }
+            } else {
+                pr_warn("RDMA not enabled; cannot set the CC module\n");
+                return -1;
+            }
+            break;
         
         // Get FPGA IP address
         // Return: IP address

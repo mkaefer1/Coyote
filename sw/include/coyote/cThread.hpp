@@ -262,6 +262,26 @@ protected:
 	 * @return Value of the register at the specified offset
 	 */
 	uint64_t getCSR(uint32_t offs) const ;
+
+	/**
+	 * @brief Selects the active congestion-control module of the RoCE stack (shell-wide, all QPs)
+	 *
+	 * All modules compiled into the bitstream run in parallel; only the active one's rates are applied.
+	 * The previous module's rates stay in effect until the new one sends updates, so select the module
+	 * before setting up the QPs of a run. Same as writing /sys/kernel/coyote_sysfs_<dev>/cyt_attr_cc_module,
+	 * but without root. An ID that is not in the bitstream selects no module.
+	 *
+	 * @param module Module to activate; CcModule::DEFAULT selects the build default (CC_DEFAULT_MODULE)
+	 * @throws std::runtime_error if the shell has no RDMA or the driver rejects the request
+	 */
+	void setCcModule(CcModule module);
+
+	/**
+	 * @brief Selects the active congestion-control module by its numeric ID (0-255, 255 = build default)
+	 *
+	 * For modules without an entry in CcModule; see setCcModule(CcModule)
+	 */
+	void setCcModule(uint8_t module_id);
 	
 	// The following functions are various implementation of the invoke function, which are used to trigger data movement operations
 	// There are different implementation for the different types of operations (sync, local, rdma, tcp) to ensure type safety at compile-time

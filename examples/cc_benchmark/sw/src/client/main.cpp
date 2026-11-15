@@ -95,6 +95,7 @@ int main(int argc, char *argv[])  {
     bool operation;
     std::string server_ip;
     unsigned int min_size, max_size, n_runs;
+    int cc_module;
 
     boost::program_options::options_description runtime_options("Coyote Perf RDMA Options");
     runtime_options.add_options()
@@ -102,7 +103,8 @@ int main(int argc, char *argv[])  {
         ("operation,o", boost::program_options::value<bool>(&operation)->default_value(false), "Benchmark operation: READ(0) or WRITE(1)")
         ("runs,r", boost::program_options::value<unsigned int>(&n_runs)->default_value(N_RUNS_DEFAULT), "Number of times to repeat the test")
         ("min_size,x", boost::program_options::value<unsigned int>(&min_size)->default_value(MIN_TRANSFER_SIZE_DEFAULT), "Starting (minimum) transfer size")
-        ("max_size,X", boost::program_options::value<unsigned int>(&max_size)->default_value(MAX_TRANSFER_SIZE_DEFAULT), "Ending (maximum) transfer size");
+        ("max_size,X", boost::program_options::value<unsigned int>(&max_size)->default_value(MAX_TRANSFER_SIZE_DEFAULT), "Ending (maximum) transfer size")
+        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 255 build default); -1 leaves it unchanged");
     boost::program_options::variables_map command_line_arguments;
     boost::program_options::store(boost::program_options::parse_command_line(argc, argv, runtime_options), command_line_arguments);
     boost::program_options::notify(command_line_arguments);
@@ -112,7 +114,12 @@ int main(int argc, char *argv[])  {
     std::cout << "Benchmark operation: " << (operation ? "WRITE" : "READ") << std::endl;
     std::cout << "Number of test runs: " << n_runs << std::endl;
     std::cout << "Starting transfer size: " << min_size << std::endl;
-    std::cout << "Ending transfer size: " << max_size << std::endl << std::endl;
+    std::cout << "Ending transfer size: " << max_size << std::endl;
+    std::cout << "CC module: " << (cc_module < 0 ? std::string("unchanged") : std::to_string(cc_module)) << std::endl << std::endl;
+
+    if (cc_module > 255) {
+        throw std::runtime_error("CC module must be an ID between 0 and 255, or -1");
+    }
 
     /* Coyote completely abstracts the complexity behind exchanging QPs and setting up an RDMA connection
      * Instead, given a cThread, the target RDMA buffer size and the remote server's TCP address,
@@ -127,6 +134,12 @@ int main(int argc, char *argv[])  {
     std::cout << "Assigned port: " << port << std::endl << std::endl;
 
     coyote::cThread coyote_thread(DEFAULT_VFPGA_ID, getpid(), 0);
+
+    // Select the CC module before the QP is set up: a module switch does not hand over rates of existing QPs
+    if (cc_module >= 0) {
+        coyote_thread.setCcModule((uint8_t) cc_module);
+    }
+
     int *mem = nullptr;
     for (unsigned int attempt = 0; ; attempt++) {
         try {

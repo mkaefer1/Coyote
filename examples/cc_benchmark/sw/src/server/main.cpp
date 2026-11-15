@@ -157,6 +157,7 @@ int main(int argc, char *argv[])  {
     // CLI arguments
     bool operation;
     unsigned int min_size, max_size, n_runs, n_clients;
+    int cc_module;
 
     boost::program_options::options_description runtime_options("Coyote Perf RDMA Options");
     runtime_options.add_options()
@@ -164,11 +165,15 @@ int main(int argc, char *argv[])  {
         ("runs,r", boost::program_options::value<unsigned int>(&n_runs)->default_value(N_RUNS_DEFAULT), "Number of times to repeat the test")
         ("min_size,x", boost::program_options::value<unsigned int>(&min_size)->default_value(MIN_TRANSFER_SIZE_DEFAULT), "Starting (minimum) transfer size")
         ("max_size,X", boost::program_options::value<unsigned int>(&max_size)->default_value(MAX_TRANSFER_SIZE_DEFAULT), "Ending (maximum) transfer size")
-        ("clients,n", boost::program_options::value<unsigned int>(&n_clients)->default_value(1), "Number of clients served in parallel");
+        ("clients,n", boost::program_options::value<unsigned int>(&n_clients)->default_value(1), "Number of clients served in parallel")
+        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 255 build default); -1 leaves it unchanged");
     boost::program_options::variables_map command_line_arguments;
     boost::program_options::store(boost::program_options::parse_command_line(argc, argv, runtime_options), command_line_arguments);
     boost::program_options::notify(command_line_arguments);
 
+    if (cc_module > 255) {
+        throw std::runtime_error("CC module must be an ID between 0 and 255, or -1");
+    }
     if (n_clients < 1 || n_clients >= coyote::MAX_NUM_CLIENTS) {
         throw std::runtime_error("Number of clients must be between 1 and " + std::to_string(coyote::MAX_NUM_CLIENTS - 1));
     }
@@ -178,7 +183,15 @@ int main(int argc, char *argv[])  {
     std::cout << "Number of test runs: " << n_runs << std::endl;
     std::cout << "Starting transfer size: " << min_size << std::endl;
     std::cout << "Ending transfer size: " << max_size << std::endl;
-    std::cout << "Number of clients: " << n_clients << std::endl << std::endl;
+    std::cout << "Number of clients: " << n_clients << std::endl;
+    std::cout << "CC module: " << (cc_module < 0 ? std::string("unchanged") : std::to_string(cc_module)) << std::endl << std::endl;
+
+    // Select the CC module before any QP is set up (the workers create their own cThreads below).
+    // The module is shell-wide, so a short-lived cThread is enough to issue the request
+    if (cc_module >= 0) {
+        coyote::cThread cc_thread(DEFAULT_VFPGA_ID, getpid());
+        cc_thread.setCcModule((uint8_t) cc_module);
+    }
 
     HEADER("RDMA BENCHMARK: SERVER");
 

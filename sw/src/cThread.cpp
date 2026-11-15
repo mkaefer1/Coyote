@@ -775,6 +775,23 @@ uint64_t cThread::getCSR(uint32_t offs) const {
     return ctrl_reg[offs];
 }
 
+void cThread::setCcModule(CcModule module) {
+    setCcModule(static_cast<uint8_t>(module));
+}
+
+void cThread::setCcModule(uint8_t module_id) {
+    if (!fcnfg.en_rdma) {
+        throw std::runtime_error("ERROR: setCcModule requires a shell built with RDMA");
+    }
+
+    uint64_t tmp[MAX_USER_ARGS];
+    tmp[0] = module_id;
+    if (ioctl(fd, IOCTL_SET_CC_MODULE, &tmp)) {
+        throw std::runtime_error("ERROR: IOCTL_SET_CC_MODULE failed");
+    }
+    DBG1("cThread: CC module set to " << (unsigned) module_id);
+}
+
 void cThread::invoke(CoyoteOper oper, syncSg sg) {
     DBG1("cThread: Call invoke for a sync/offload operation with address " << sg.addr << ", length " << sg.len);
 

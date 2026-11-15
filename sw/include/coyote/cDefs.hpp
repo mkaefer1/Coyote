@@ -100,6 +100,9 @@ namespace coyote {
 // Retrieves notification value
 #define IOCTL_GET_NOTIFICATION_VALUE        _IOR('F', 19, unsigned long)
 
+// Select the active congestion-control module of the RoCE stack (CcModule ID, 0xFF = build default)
+#define IOCTL_SET_CC_MODULE                 _IOW('F', 20, unsigned long)
+
 // Allocate memory for partial reconfiguration
 #define IOCTL_ALLOC_HOST_RECONFIG_MEM       _IOW('P', 1, unsigned long)
 
