@@ -40,8 +40,9 @@ module ack_gap_enforcer(
     logic is_ack;
     logic [7:0] gap_counter;
 
-    // Check if the incoming packet is actually an ACK
-    assign is_ack = input_stream.tvalid && (input_stream.tdata[15:0] == 16'h0245) && (input_stream.tdata[231:224] == 8'h11) && input_stream.tready;
+    // Check if the incoming packet is actually an ACK: IPv4 (0x45), UDP (protocol 0x11) and BTH opcode ACK (0x11).
+    // The TOS byte (DSCP + ECN) is deliberately ignored, so CE-marked packets and any DSCP still match.
+    assign is_ack = input_stream.tvalid && (input_stream.tdata[7:0] == 8'h45) && (input_stream.tdata[79:72] == 8'h11) && (input_stream.tdata[231:224] == 8'h11) && input_stream.tready;
 
     // Synchronous block for the gap counter
     always_ff @(posedge nclk) begin

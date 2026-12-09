@@ -42,7 +42,8 @@ module read_request_trimmer(
     logic is_read_request_first_beat;
     logic is_read_request_second_beat;
 
-    assign is_read_request_first_beat = input_stream.tvalid && (input_stream.tdata[15:0] == 16'h0245) && (input_stream.tdata[231:224] == 8'h0c);
+    // IPv4 (0x45), UDP (protocol 0x11) and BTH opcode RC READ REQUEST (0x0c); the TOS byte (DSCP + ECN) is ignored
+    assign is_read_request_first_beat = input_stream.tvalid && (input_stream.tdata[7:0] == 8'h45) && (input_stream.tdata[79:72] == 8'h11) && (input_stream.tdata[231:224] == 8'h0c);
 
     assign input_stream.tready = output_stream.tready;
 
