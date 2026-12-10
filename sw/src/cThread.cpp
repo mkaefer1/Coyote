@@ -257,8 +257,11 @@ void cThread::postCmd(uint64_t offs_3, uint64_t offs_2, uint64_t offs_1, uint64_
         std::hex << offs_3 << ", " << offs_2 << ", " << offs_1 << ", " << offs_0 << std::dec
     );
 
-    // Check outstanding commands; to avoid oversaturating the command FIFO
-    while (cmd_cnt > (CMD_FIFO_DEPTH - CMD_FIFO_THR)) {
+    // Check outstanding commands; to avoid oversaturating the command FIFO.
+    // The FIFO is shared by all cThreads of the vFPGA and drops commands written while it is full.
+    // So read its fill level before every command: a count kept per thread lets several threads
+    // together overfill it, which silently loses whole commands (e.g. RDMA WRITEs that never complete).
+    while (true) {
         #ifdef EN_AVX
         cmd_cnt = fcnfg.en_avx ? LOW_32(_mm256_extract_epi32(avxRegs()[static_cast<uint32_t>(CnfgAvxRegs::CTRL_REG)], 0x0)) :
                                 cnfg_reg[static_cast<uint32_t>(CnfgLegRegs::CTRL_REG)];
@@ -266,9 +269,10 @@ void cThread::postCmd(uint64_t offs_3, uint64_t offs_2, uint64_t offs_1, uint64_
         cmd_cnt = cnfg_reg[static_cast<uint32_t>(CnfgLegRegs::CTRL_REG)];
         #endif
 
-        if (cmd_cnt > (CMD_FIFO_DEPTH - CMD_FIFO_THR)) {
-            std::this_thread::sleep_for(std::chrono::nanoseconds(SLEEP_TIME));
+        if (cmd_cnt <= (CMD_FIFO_DEPTH - CMD_FIFO_THR)) {
+            break;
         }
+        std::this_thread::sleep_for(std::chrono::nanoseconds(SLEEP_TIME));
     }
 
     // Send the commands
