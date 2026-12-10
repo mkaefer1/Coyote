@@ -303,7 +303,10 @@ package lynxTypes;
     localparam integer RDMA_MSN_BITS = 24;
     localparam integer RDMA_SNDRM_BITS = 8;
     localparam integer RDMA_N_RD_OUTSTANDING = 8;
-    localparam integer RDMA_N_WR_OUTSTANDING = 16;
+    // Outstanding (unACKed) packets per QP, the per-QP window of rdma_flow; was 16 (64 KiB at PMTU 4096).
+    // Must be a power of two (ring pointers) and at most 2^OFFS_BITS = 64 (the slot travels in req_1.offs
+    // and indexes the retransmission buffer in card memory). rdma_flow checks both at elaboration.
+    localparam integer RDMA_N_WR_OUTSTANDING = 64;
     localparam integer RDMA_MAX_SINGLE_READ = 32 * 1024;
     localparam integer RDMA_WR_NET_THRS = 256; // beats
     localparam integer RDMA_MEM_SHIFT = 27;

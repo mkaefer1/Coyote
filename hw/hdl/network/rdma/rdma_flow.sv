@@ -42,6 +42,15 @@ localparam integer RDMA_OST_BITS = $clog2(RDMA_N_OST);
 localparam integer RD_OP = 0;
 localparam integer WR_OP = 1;
 
+// The head/tail ring wraps by overflow, the slot index (head) is passed on in req_1.offs, and
+// {issued, head, tail} must fit the 16-bit pointer table entry
+if ((1 << RDMA_OST_BITS) != RDMA_N_OST)
+    $error("rdma_flow: RDMA_N_WR_OUTSTANDING (%0d) must be a power of two", RDMA_N_OST);
+if (RDMA_OST_BITS > OFFS_BITS)
+    $error("rdma_flow: RDMA_N_WR_OUTSTANDING (%0d) exceeds the req_1.offs field (%0d bits)", RDMA_N_OST, OFFS_BITS);
+if (1 + 2*RDMA_OST_BITS > 16)
+    $error("rdma_flow: RDMA_N_WR_OUTSTANDING (%0d) does not fit the 16-bit pointer table", RDMA_N_OST);
+
 // -- FSM
 typedef enum logic[2:0]  {ST_IDLE, ST_ACK_LUP_WAIT, ST_REQ_LUP_WAIT, ST_ACK_LUP, ST_REQ_LUP} state_t;
 logic [2:0] state_C, state_N;
