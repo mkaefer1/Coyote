@@ -31,6 +31,10 @@
 #define N_LATENCY_REPS 1
 #define N_THROUGHPUT_REPS 32
 
+// Streaming mode (-s): most messages a client keeps posted but not yet completed (ACKed).
+// The hardware window (rdma_flow) limits packets on the wire; this only bounds how far software runs ahead
+#define STREAM_MAX_OUTSTANDING_MSGS 64
+
 // Default vFPGA to assign cThreads to; for designs with one region (vFPGA) this is the only possible value
 #define DEFAULT_VFPGA_ID 0
 
@@ -42,4 +46,5 @@
 #define N_RUNS_DEFAULT              10
 #define MIN_TRANSFER_SIZE_DEFAULT   64
 #define MAX_TRANSFER_SIZE_DEFAULT   (1 * 1024 * 1024)
+#define STREAM_SECONDS_DEFAULT      0.0
 

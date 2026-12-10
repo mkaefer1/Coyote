@@ -32,6 +32,8 @@
 #include <functional>
 #include <thread>
 #include <vector>
+#include <memory>
+#include <string>
 
 // External library for easier parsing of CLI arguments by the executable
 #include <boost/program_options.hpp>
@@ -41,6 +43,7 @@
 #include <constants.hpp>
 #include <port_dispatcher.hpp>
 #include <thread_barrier.hpp>
+#include <stall_watchdog.hpp>
 
 constexpr bool const IS_CLIENT = false;
 
@@ -57,7 +60,7 @@ struct SectionTimes {
 // the thread object which can lead to undefined behaviour and bugs.
 void run_bench(
     coyote::cThread &coyote_thread, coyote::rdmaSg &sg,
-    int *mem, uint transfers, uint n_runs, bool operation
+    int *mem, uint transfers, uint n_runs, bool operation, BenchProgress *progress
 ) {
     // When writing, the server asserts the written payload is correct (which the client sets)
     // When reading, the client asserts the read payload is correct (which the server sets)
@@ -65,18 +68,32 @@ void run_bench(
         mem[i] = operation ? 0 : i;
     }
 
+    // progress is only set when the stall watchdog is enabled (--watchdog); otherwise nothing is tracked
+    if (progress) {
+        progress->size = sg.len;
+        progress->transfers = transfers;
+        progress->n_runs = n_runs;
+    }
+
     for (int i = 0; i < n_runs; i++) {
         // Count completions relative to a baseline instead of clearing them: the shell's clear can race
         // with another cThread's completion increment on the same vFPGA and corrupt or drop it
+        if (progress) {
+            progress->startRun(coyote_thread, i, operation ? transfers : 0);
+            progress->phase = BenchPhase::SYNC;
+        }
         uint32_t base = coyote_thread.checkCompleted(coyote::CoyoteOper::LOCAL_WRITE);
         coyote_thread.connSync(IS_CLIENT);
 
         // For writes, wait until client has written the targer number of messages; then write them back
         if (operation) {
+            if (progress) { progress->phase = BenchPhase::WAIT_LOCAL_WRITE; }
             while ((uint32_t) (coyote_thread.checkCompleted(coyote::CoyoteOper::LOCAL_WRITE) - base) != transfers) {}
 
+            if (progress) { progress->phase = BenchPhase::INVOKE; }
             for (int i = 0; i < transfers; i++) {
                 coyote_thread.invoke(coyote::CoyoteOper::REMOTE_RDMA_WRITE, sg);
+                if (progress) { progress->addInvoked(); }
             }
         // For reads, the server is completely passive 
         } else { 
@@ -95,7 +112,8 @@ void run_bench(
 // One worker per client: its own Coyote thread (and therefore its own QP) on its own port
 void serve_client(
     unsigned int client_id, uint16_t port, unsigned int min_size, unsigned int max_size,
-    unsigned int n_runs, bool operation, ThreadBarrier &barrier, SectionTimes &times
+    unsigned int n_runs, bool operation, bool stream, bool watchdog_enabled, bool ila_marker,
+    ThreadBarrier &barrier, SectionTimes &times
 ) {
     try {
         // Allocate Coyote thread and set-up RDMA connection, buffer etc.
@@ -105,31 +123,60 @@ void serve_client(
         if (!mem) { throw std::runtime_error("Could not allocate memory; exiting..."); }
         std::cout << "Client " << client_id << " connected on port " << port << " (ctid " << coyote_thread.getCtid() << ")" << std::endl;
 
+        // Optional: prints the state of this worker if it stops making progress (--watchdog)
+        // With --ila_marker it also posts a marker write on a stall that triggers the debug ILAs on the server FPGA
+        // Declared after the Coyote thread, so it stops first
+        std::unique_ptr<BenchProgress> progress;
+        std::unique_ptr<StallWatchdog> watchdog;
+        if (watchdog_enabled) {
+            progress = std::make_unique<BenchProgress>();
+            watchdog = std::make_unique<StallWatchdog>(coyote_thread, *progress, "server, client " + std::to_string(client_id), ila_marker);
+        }
+
         // Benchmark sweep; exactly like done in the client code
         unsigned int curr_size = min_size;
         while(curr_size <= max_size) {
             // Start of a size section: wait for all workers, then release the client, so all clients start the section together
             // Within the section, the runs of each client follow each other without waiting for the other clients
             // For the first size, this also waits until all clients are connected
+            if (progress) { progress->phase = BenchPhase::BARRIER; }
             barrier.arriveAndWait();
             if (client_id == 0) {
                 if (curr_size == min_size) { std::cout << "All clients connected; starting benchmark" << std::endl; }
                 times.start = std::chrono::steady_clock::now();
             }
+            if (progress) { progress->phase = BenchPhase::SYNC; }
             coyote_thread.connSync(IS_CLIENT);
 
             // The syncs after the throughput and latency runs return once the client has finished them,
             // since for READs the server is passive and for WRITEs it returns before its write-backs complete
             coyote::rdmaSg sg = { .len = curr_size };
-            run_bench(coyote_thread, sg, mem, N_THROUGHPUT_REPS, n_runs, operation);
-            coyote_thread.connSync(IS_CLIENT);
-            times.throughput_end[client_id] = std::chrono::steady_clock::now();
+            if (stream) {
+                // Streaming mode: the server only receives (and ACKs in hardware); this sync returns once the client is done
+                // The watchdog sees the incoming writes as LOCAL_WRITE progress; their number is not known in advance
+                if (progress) {
+                    progress->size = sg.len;
+                    progress->transfers = 0;
+                    progress->n_runs = 1;
+                    progress->startRun(coyote_thread, 0, 0);
+                    progress->phase = BenchPhase::SYNC;
+                }
+                coyote_thread.connSync(IS_CLIENT);
+                times.throughput_end[client_id] = times.section_end[client_id] = std::chrono::steady_clock::now();
+            } else {
+                run_bench(coyote_thread, sg, mem, N_THROUGHPUT_REPS, n_runs, operation, progress.get());
+                if (progress) { progress->phase = BenchPhase::SYNC; }
+                coyote_thread.connSync(IS_CLIENT);
+                times.throughput_end[client_id] = std::chrono::steady_clock::now();
 
-            run_bench(coyote_thread, sg, mem, N_LATENCY_REPS, n_runs, operation);
-            coyote_thread.connSync(IS_CLIENT);
-            times.section_end[client_id] = std::chrono::steady_clock::now();
+                run_bench(coyote_thread, sg, mem, N_LATENCY_REPS, n_runs, operation, progress.get());
+                if (progress) { progress->phase = BenchPhase::SYNC; }
+                coyote_thread.connSync(IS_CLIENT);
+                times.section_end[client_id] = std::chrono::steady_clock::now();
+            }
 
             // End of the size section: once all workers are here, the slowest client determines the section time
+            if (progress) { progress->phase = BenchPhase::BARRIER; }
             barrier.arriveAndWait();
             if (client_id == 0) {
                 std::chrono::duration<double, std::milli> throughput_section =
@@ -144,7 +191,9 @@ void serve_client(
         }
 
         // Final sync
+        if (progress) { progress->phase = BenchPhase::SYNC; }
         coyote_thread.connSync(IS_CLIENT);
+        if (progress) { progress->phase = BenchPhase::DONE; }
         std::cout << "Client " << client_id << " finished" << std::endl;
     } catch (const std::exception &e) {
         std::cerr << "Client " << client_id << ": " << e.what() << std::endl;
@@ -158,6 +207,8 @@ int main(int argc, char *argv[])  {
     bool operation;
     unsigned int min_size, max_size, n_runs, n_clients;
     int cc_module;
+    double stream_seconds;
+    bool watchdog_enabled, ila_marker;
 
     boost::program_options::options_description runtime_options("Coyote Perf RDMA Options");
     runtime_options.add_options()
@@ -166,7 +217,10 @@ int main(int argc, char *argv[])  {
         ("min_size,x", boost::program_options::value<unsigned int>(&min_size)->default_value(MIN_TRANSFER_SIZE_DEFAULT), "Starting (minimum) transfer size")
         ("max_size,X", boost::program_options::value<unsigned int>(&max_size)->default_value(MAX_TRANSFER_SIZE_DEFAULT), "Ending (maximum) transfer size")
         ("clients,n", boost::program_options::value<unsigned int>(&n_clients)->default_value(1), "Number of clients served in parallel")
-        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 255 build default); -1 leaves it unchanged");
+        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 255 build default); -1 leaves it unchanged")
+        ("stream,s", boost::program_options::value<double>(&stream_seconds)->default_value(STREAM_SECONDS_DEFAULT), "Streaming mode: clients write continuously, the server never writes back (any value > 0, must match the clients); 0 disables it")
+        ("watchdog,w", boost::program_options::bool_switch(&watchdog_enabled), "Stall watchdog: print the state and counters of a worker after " STALL_TIMEOUT_STR " s without progress")
+        ("ila_marker", boost::program_options::bool_switch(&ila_marker), "With --watchdog: on a stall, post a " STALL_MARKER_STR " B marker write that triggers the debug ILAs (the client sees it as an extra incoming write)");
     boost::program_options::variables_map command_line_arguments;
     boost::program_options::store(boost::program_options::parse_command_line(argc, argv, runtime_options), command_line_arguments);
     boost::program_options::notify(command_line_arguments);
@@ -184,7 +238,15 @@ int main(int argc, char *argv[])  {
     std::cout << "Starting transfer size: " << min_size << std::endl;
     std::cout << "Ending transfer size: " << max_size << std::endl;
     std::cout << "Number of clients: " << n_clients << std::endl;
-    std::cout << "CC module: " << (cc_module < 0 ? std::string("unchanged") : std::to_string(cc_module)) << std::endl << std::endl;
+    std::cout << "CC module: " << (cc_module < 0 ? std::string("unchanged") : std::to_string(cc_module)) << std::endl;
+    std::cout << "Streaming: " << (stream_seconds > 0 ? "on (no write-back)" : "off") << std::endl;
+    std::cout << "Stall watchdog: " << (watchdog_enabled ? (ila_marker ? "on, with ILA marker" : "on") : "off") << std::endl << std::endl;
+    if (ila_marker && !watchdog_enabled) {
+        throw std::runtime_error("--ila_marker requires --watchdog");
+    }
+    if (stream_seconds > 0 && !operation) {
+        throw std::runtime_error("Streaming mode only supports WRITE (-o 1)");
+    }
 
     // Select the CC module before any QP is set up (the workers create their own cThreads below).
     // The module is shell-wide, so a short-lived cThread is enough to issue the request
@@ -200,7 +262,7 @@ int main(int argc, char *argv[])  {
     SectionTimes times(n_clients);
     std::vector<std::thread> workers;
     for (unsigned int c = 0; c < n_clients; c++) {
-        workers.emplace_back(serve_client, c, (uint16_t) (DISPATCH_PORT + 1 + c), min_size, max_size, n_runs, operation, std::ref(barrier), std::ref(times));
+        workers.emplace_back(serve_client, c, (uint16_t) (DISPATCH_PORT + 1 + c), min_size, max_size, n_runs, operation, stream_seconds > 0, watchdog_enabled, ila_marker, std::ref(barrier), std::ref(times));
     }
 
     // Tell each incoming client which worker port to use, then wait for all benchmarks to finish
