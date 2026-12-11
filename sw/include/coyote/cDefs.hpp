@@ -140,6 +140,7 @@ enum class CcModule : uint8_t {
     IDENTITY = 1,
     // 2-15: future internal modules, 16+: external modules (CC_EXT_MODULES)
     EXT_IDENTITY = 16,
+    EXT_ML_GENERAL = 17,
     DEFAULT = 0xFF
 };
 

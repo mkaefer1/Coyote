@@ -161,7 +161,7 @@ int main(int argc, char *argv[])  {
         ("runs,r", boost::program_options::value<unsigned int>(&n_runs)->default_value(N_RUNS_DEFAULT), "Number of times to repeat the test")
         ("min_size,x", boost::program_options::value<unsigned int>(&min_size)->default_value(MIN_TRANSFER_SIZE_DEFAULT), "Starting (minimum) transfer size")
         ("max_size,X", boost::program_options::value<unsigned int>(&max_size)->default_value(MAX_TRANSFER_SIZE_DEFAULT), "Ending (maximum) transfer size")
-        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 255 build default); -1 leaves it unchanged")
+        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 17 EXT_ML_GENERAL, 255 build default); -1 leaves it unchanged")
         ("stream,s", boost::program_options::value<double>(&stream_seconds)->default_value(STREAM_SECONDS_DEFAULT), "Streaming mode: write continuously for this many seconds per size, no write-back by the server (must match the server); 0 disables it")
         ("watchdog,w", boost::program_options::bool_switch(&watchdog_enabled), "Stall watchdog: print the benchmark state and counters after " STALL_TIMEOUT_STR " s without progress");
     boost::program_options::variables_map command_line_arguments;

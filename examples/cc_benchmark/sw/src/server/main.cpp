@@ -217,7 +217,7 @@ int main(int argc, char *argv[])  {
         ("min_size,x", boost::program_options::value<unsigned int>(&min_size)->default_value(MIN_TRANSFER_SIZE_DEFAULT), "Starting (minimum) transfer size")
         ("max_size,X", boost::program_options::value<unsigned int>(&max_size)->default_value(MAX_TRANSFER_SIZE_DEFAULT), "Ending (maximum) transfer size")
         ("clients,n", boost::program_options::value<unsigned int>(&n_clients)->default_value(1), "Number of clients served in parallel")
-        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 255 build default); -1 leaves it unchanged")
+        ("cc_module,c", boost::program_options::value<int>(&cc_module)->default_value(-1), "CC module to activate on this node before connecting (ID: 0 DCQCN, 1 IDENTITY, 16 EXT_IDENTITY, 17 EXT_ML_GENERAL, 255 build default); -1 leaves it unchanged")
         ("stream,s", boost::program_options::value<double>(&stream_seconds)->default_value(STREAM_SECONDS_DEFAULT), "Streaming mode: clients write continuously, the server never writes back (any value > 0, must match the clients); 0 disables it")
         ("watchdog,w", boost::program_options::bool_switch(&watchdog_enabled), "Stall watchdog: print the state and counters of a worker after " STALL_TIMEOUT_STR " s without progress")
         ("ila_marker", boost::program_options::bool_switch(&ila_marker), "With --watchdog: on a stall, post a " STALL_MARKER_STR " B marker write that triggers the debug ILAs (the client sees it as an extra incoming write)");

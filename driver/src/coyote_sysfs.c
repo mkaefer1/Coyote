@@ -65,6 +65,7 @@ static const char *cc_module_name(uint32_t id) {
         case 0x00: return "DCQCN";
         case 0x01: return "IDENTITY";
         case 0x10: return "EXT_IDENTITY";
+        case 0x11: return "EXT_ML_GENERAL";
         case 0xFF: return "build default";
         default:   return "unknown or not compiled in";
     }
